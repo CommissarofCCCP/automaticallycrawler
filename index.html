@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-cn">
+<head>
+  <meta charset="utf-8">
+  <title>网页自动爬虫</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root { --sidebar: 220px; --border:#e8e8e8; --muted:#666; --bg:#fafafa; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; margin:0; color:#222; background:#fff; }
+    header { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:#fff; position:sticky; top:0; z-index:10; }
+    h1 { margin:0; font-size:18px; font-weight:600; }
+    .muted { color:var(--muted); font-size:12px; }
+    main { display:flex; min-height:calc(100vh - 56px); }
+    aside { width:var(--sidebar); border-right:1px solid var(--border); background:var(--bg); padding:8px; }
+    .nav { list-style:none; padding:0; margin:0; }
+    .nav li { padding:10px 12px; border-radius:8px; margin:4px; cursor:pointer; color:#333; }
+    .nav li:hover { background:#eee; }
+    .nav li.active { background:#1f7aec; color:#fff; }
+    section { flex:1; padding:16px; }
+    .panel { max-width:980px; margin:0 auto; }
+    .card { border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:14px; background:#fff; }
+    .card h3 { margin:0 0 10px; font-size:16px; }
+    label { display:block; margin-top:8px; font-size:13px; color:#333; }
+    input, textarea { width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:#fff; }
+    textarea { resize:vertical; min-height:72px; }
+    .row { display:grid; gap:12px; grid-template-columns: 1fr 1fr; }
+    .row-3 { display:grid; gap:12px; grid-template-columns: 1fr 1fr 1fr; }
+    .actions { display:flex; gap:8px; margin-top:10px; }
+    button { padding:9px 14px; border:1px solid #1f7aec; background:#1f7aec; color:#fff; border-radius:8px; cursor:pointer; }
+    button.ghost { background:#fff; color:#1f7aec; }
+    button:disabled { opacity:0.6; cursor:default; }
+    pre { background:#0b0b0b; color:#8cf78c; padding:10px; border-radius:8px; max-height:320px; overflow:auto; font-size:12px; }
+    ul.list { list-style:none; padding:0; margin:8px 0 0; }
+    ul.list li { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px dashed var(--border); }
+    .url { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+    .sp { height:8px; }
+    .bar { display:flex; gap:8px; }
+    .bar input { flex:1; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>网页自动爬虫</h1>
+    <div class="muted">结果目录: {{ results_dir }}</div>
+  </header>
+
+  <main>
+    <aside>
+      <ul class="nav" id="nav">
+        <li data-tab="crawl" class="active">爬取</li>
+        <li data-tab="schedule">定时</li>
+        <li data-tab="range">范围</li>
+        <li data-tab="urls">URL 管理</li>
+        <li data-tab="settings">设置</li>
+        <li data-tab="logs">日志</li>
+      </ul>
+    </aside>
+
+    <section>
+      <div class="panel">
+        <!-- 爬取 -->
+        <div class="card tab" id="tab-crawl">
+          <h3>立即爬取</h3>
+          <label>URL
+            <input id="crawl-url" placeholder="https://example.com">
+          </label>
+          <label>Params (JSON)
+            <textarea id="crawl-params" placeholder='{"formats":["markdown"]}'></textarea>
+          </label>
+          <div class="actions">
+            <button onclick="runCrawl()">开始</button>
+          </div>
+          <div class="sp"></div>
+          <pre id="crawl-res"></pre>
+        </div>
+
+        <!-- 定时 -->
+        <div class="card tab" id="tab-schedule" style="display:none">
+          <h3>定时任务</h3>
+          <label>URL
+            <input id="job-url" placeholder="https://example.com">
+          </label>
+          <div class="row">
+            <div>
+              <label>Cron (如: */10 * * * *)</label>
+              <input id="job-cron" placeholder="*/10 * * * *">
+            </div>
+            <div class="hint">5 字段 crontab 表达式</div>
+          </div>
+          <label>Params (JSON)
+            <textarea id="job-params" placeholder='{"formats":["markdown"]}'></textarea>
+          </label>
+          <div class="actions">
+            <button onclick="createJob()">创建任务</button>
+          </div>
+          <h3 style="margin-top:14px">任务列表</h3>
+          <ul id="jobs" class="list"></ul>
+        </div>
+
+        <!-- 范围 -->
+        <div class="card tab" id="tab-range" style="display:none">
+          <h3>范围爬取</h3>
+          <label>Pattern（使用 {i} 占位）
+            <input id="range-pattern" placeholder="https://example.com/cat/{i}">
+          </label>
+          <div class="row-3">
+            <input id="range-start" type="number" placeholder="起始 如: 1">
+            <input id="range-end" type="number" placeholder="结束 如: 10">
+            <input id="range-step" type="number" placeholder="步长 默认 1">
+          </div>
+          <label>Params (JSON)
+            <textarea id="range-params" placeholder='{"formats":["markdown"]}'></textarea>
+          </label>
+          <div class="actions">
+            <button onclick="crawlRange()">开始范围爬取</button>
+          </div>
+          <div class="hint">示例：pattern = https://example.com/cat/{i}，起始=1，结束=10，步长=1</div>
+          <div class="sp"></div>
+          <pre id="range-res"></pre>
+        </div>
+
+        <!-- URL 管理 -->
+        <div class="card tab" id="tab-urls" style="display:none">
+          <h3>URL 管理</h3>
+          <div class="bar">
+            <input id="new-url" placeholder="https://example.com">
+            <button class="ghost" onclick="addUrl()">添加</button>
+            <button class="ghost" onclick="clearUrls()">清空</button>
+          </div>
+          <ul id="url-list" class="list"></ul>
+
+          <div class="sp"></div>
+          <div class="card" style="margin:10px 0 0">
+            <h3>从文本导入</h3>
+            <textarea id="bulk-text" rows="5" placeholder="将包含多个 URL 的文本粘贴到这里，自动提取 http/https 链接"></textarea>
+            <div class="actions">
+              <button class="ghost" onclick="importFromText()">从文本导入 URL</button>
+            </div>
+            <div id="import-status" class="hint"></div>
+          </div>
+
+          <div class="card" style="margin:10px 0 0">
+            <h3>从结果文件提取</h3>
+            <div class="bar">
+              <input id="scan-limit" type="number" value="50" min="1" title="扫描最近的结果文件数量">
+              <button class="ghost" onclick="importFromResults()">扫描结果文件</button>
+            </div>
+            <div class="hint">从最近生成的结果文件中提取 URL，并保存为 logs/extracted_urls_YYYYMMDD_HHMMSS.txt</div>
+          </div>
+        </div>
+
+        <!-- 设置 -->
+        <div class="card tab" id="tab-settings" style="display:none">
+          <h3>设置</h3>
+          <div class="card" style="margin:10px 0 0">
+            <h3>修改密码</h3>
+            <label>当前密码
+              <input id="cur-pass" type="password" placeholder="当前密码">
+            </label>
+            <label>新密码
+              <input id="new-pass" type="password" placeholder="至少 8 位">
+            </label>
+            <div class="actions">
+              <button onclick="changePassword()">修改密码</button>
+            </div>
+            <div id="pass-status" class="hint"></div>
+          </div>
+          <div class="card" style="margin:10px 0 0">
+            <h3>Firecrawl API Key</h3>
+            <label>API Key
+              <input id="api-key" placeholder="fc-xxxx（留空可清空）">
+            </label>
+            <div class="actions">
+              <button class="ghost" onclick="saveApiKey()">保存 API Key</button>
+            </div>
+            <div id="key-status" class="hint"></div>
+          </div>
+        </div>
+
+        <!-- 日志 -->
+        <div class="card tab" id="tab-logs" style="display:none">
+          <h3>日志</h3>
+          <div class="hint">自动刷新</div>
+          <div class="sp"></div>
+          <pre id="logs"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+<script>
+/* 选项卡切换 */
+function showTab(name) {
+  document.querySelectorAll('.nav li').forEach(li => {
+    li.classList.toggle('active', li.dataset.tab === name);
+  });
+  document.querySelectorAll('.tab').forEach(t => {
+    t.style.display = (t.id === 'tab-' + name) ? '' : 'none';
+  });
+}
+document.getElementById('nav').addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-tab]');
+  if (!li) return;
+  showTab(li.dataset.tab);
+});
+
+/* 爬取 */
+async function runCrawl() {
+  const url = document.getElementById("crawl-url").value.trim();
+  const paramsText = document.getElementById("crawl-params").value.trim();
+  let params = {};
+  if (paramsText) { try { params = JSON.parse(paramsText); } catch (e) { alert("Params JSON 无效"); return; } }
+  const resEl = document.getElementById("crawl-res");
+  resEl.textContent = "执行中...";
+  try {
+    const resp = await fetch("/api/crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, params }) });
+    const data = await resp.json();
+    resEl.textContent = JSON.stringify(data, null, 2);
+  } catch (e) { resEl.textContent = "请求失败: " + e; }
+}
+
+/* 定时 */
+async function createJob() {
+  const url = document.getElementById("job-url").value.trim();
+  const cron = document.getElementById("job-cron").value.trim();
+  const paramsText = document.getElementById("job-params").value.trim();
+  let params = {};
+  if (paramsText) { try { params = JSON.parse(paramsText); } catch (e) { alert("Params JSON 无效"); return; } }
+  const resp = await fetch("/api/schedule", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url, cron, params }) });
+  const data = await resp.json();
+  if (!data.ok) alert(JSON.stringify(data));
+  await loadJobs();
+}
+async function loadJobs() {
+  const ul = document.getElementById("jobs");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const resp = await fetch("/api/jobs");
+  const data = await resp.json();
+  for (const j of data.jobs) {
+    const li = document.createElement("li");
+    li.textContent = `${j.id} | ${j.name} | next: ${j.next_run_time || "n/a"}`;
+    const btn = document.createElement("button");
+    btn.textContent = "删除";
+    btn.className = "ghost";
+    btn.style.marginLeft = "8px";
+    btn.onclick = async () => { await fetch("/api/jobs/" + j.id, { method: "DELETE" }); await loadJobs(); };
+    li.appendChild(btn);
+    ul.appendChild(li);
+  }
+}
+
+/* 范围 */
+async function crawlRange() {
+  const pattern = document.getElementById("range-pattern").value.trim();
+  const start = document.getElementById("range-start").value;
+  const end = document.getElementById("range-end").value;
+  const step = document.getElementById("range-step").value;
+  const paramsText = document.getElementById("range-params").value.trim();
+  let params = {};
+  if (paramsText) { try { params = JSON.parse(paramsText); } catch (e) { alert("Params JSON 无效"); return; } }
+  const resEl = document.getElementById("range-res");
+  resEl.textContent = "执行中...";
+  try {
+    const resp = await fetch("/api/crawl_range", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        pattern,
+        start: start === "" ? null : Number(start),
+        end: end === "" ? null : Number(end),
+        step: step === "" ? null : Number(step),
+        params
+      })
+    });
+    const data = await resp.json();
+    resEl.textContent = JSON.stringify(data, null, 2);
+  } catch (e) { resEl.textContent = "请求失败: " + e; }
+}
+
+/* URL 管理 */
+async function loadUrlList() {
+  const ul = document.getElementById("url-list");
+  if (!ul) return;
+  ul.innerHTML = "";
+  const resp = await fetch("/api/urls");
+  const data = await resp.json();
+  for (const u of data.urls) {
+    const li = document.createElement("li");
+    const span = document.createElement("span"); span.textContent = u; span.className = "url";
+    const btnImportC = document.createElement("button"); btnImportC.textContent = "导入到爬取"; btnImportC.className="ghost"; btnImportC.onclick = () => { document.getElementById("crawl-url").value = u; showTab('crawl'); };
+    const btnImportJ = document.createElement("button"); btnImportJ.textContent = "导入到定时"; btnImportJ.className="ghost"; btnImportJ.onclick = () => { document.getElementById("job-url").value = u; showTab('schedule'); };
+    const btnDel = document.createElement("button"); btnDel.textContent = "删除"; btnDel.className="ghost"; btnDel.onclick = async () => { await fetch("/api/urls", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: u }) }); await loadUrlList(); };
+    li.appendChild(span); li.appendChild(btnImportC); li.appendChild(btnImportJ); li.appendChild(btnDel);
+    ul.appendChild(li);
+  }
+}
+async function addUrl() {
+  const input = document.getElementById("new-url");
+  if (!input) return;
+  const url = input.value.trim();
+  if (!url) return;
+  await fetch("/api/urls", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) });
+  input.value = "";
+  await loadUrlList();
+}
+async function clearUrls() {
+  if (!confirm("确认清空所有 URL？")) return;
+  await fetch("/api/urls/clear", { method: "DELETE" });
+  await loadUrlList();
+}
+async function importFromText() {
+  const text = document.getElementById("bulk-text").value;
+  const status = document.getElementById("import-status");
+  status.textContent = "正在从文本提取 URL...";
+  try {
+    const resp = await fetch("/api/urls/import_text", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+    const data = await resp.json();
+    status.textContent = `导入完成：新增 ${data.imported} 条`;
+    await loadUrlList();
+  } catch (e) { status.textContent = "导入失败：" + e; }
+}
+async function importFromResults() {
+  const limit = Number(document.getElementById("scan-limit").value || 50);
+  const status = document.getElementById("import-status");
+  status.textContent = "正在扫描结果文件...";
+  try {
+    const resp = await fetch("/api/urls/import_from_results", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ limit }) });
+    const data = await resp.json();
+    status.textContent = `扫描完成：文件 ${data.files_scanned} 个，提取 ${data.count} 条，已保存：${data.saved}`;
+  } catch (e) { status.textContent = "扫描失败：" + e; }
+}
+
+/* 日志 */
+async function loadLogs() {
+  const el = document.getElementById("logs");
+  if (!el) return;
+  const resp = await fetch("/api/logs?limit=300");
+  const data = await resp.json();
+  el.textContent = data.lines.join("\n");
+}
+
+async function changePassword() {
+  const cur = document.getElementById("cur-pass").value;
+  const nw = document.getElementById("new-pass").value;
+  const status = document.getElementById("pass-status");
+  status.textContent = "提交中...";
+  try {
+    const resp = await fetch("/api/change_password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ current_password: cur, new_password: nw })
+    });
+    const data = await resp.json();
+    if (resp.ok && data.ok) {
+      status.textContent = "密码已更新";
+      document.getElementById("cur-pass").value = "";
+      document.getElementById("new-pass").value = "";
+    } else {
+      status.textContent = "失败：" + (data.detail || data.error || resp.status);
+    }
+  } catch (e) { status.textContent = "请求失败：" + e; }
+}
+
+async function saveApiKey() {
+  const key = document.getElementById("api-key").value.trim();
+  const status = document.getElementById("key-status");
+  status.textContent = "保存中...";
+  try {
+    const resp = await fetch("/api/set_api_key", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: key })
+    });
+    const data = await resp.json();
+    status.textContent = (resp.ok && data.ok) ? "已保存" : "失败：" + (data.detail || data.error || resp.status);
+  } catch (e) { status.textContent = "请求失败：" + e; }
+}
+
+/* 初始化 */
+setInterval(loadLogs, 2000);
+setInterval(loadJobs, 10000);
+showTab('crawl');
+loadJobs();
+loadUrlList();
+loadLogs();
+</script>
+</body>
+</html>
